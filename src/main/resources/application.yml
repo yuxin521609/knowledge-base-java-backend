@@ -1,0 +1,20 @@
+spring:
+  application:
+    name: knowledge-base-java-backend
+
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://127.0.0.1:5433/knowledge_base_java}
+    username: ${DB_USERNAME:kb_app}
+    password: ${DB_PASSWORD:}
+    hikari:
+      connection-timeout: ${DB_CONNECTION_TIMEOUT_MS:5000}
+      maximum-pool-size: ${DB_POOL_MAX_SIZE:10}
+      minimum-idle: ${DB_POOL_MIN_IDLE:2}
+
+  servlet:
+    multipart:
+      max-file-size: 20MB
+      max-request-size: 21MB
+
+server:
+  port: 8080

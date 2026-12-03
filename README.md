@@ -1,0 +1,56 @@
+﻿# 知识库 Java 后端
+
+这是知识库平台的 **Java 后端项目**（使用 JDK 21）。接口路径和响应结构与 `knowledge-base-backend` Node 版保持一致，数据保存在独立的 `knowledge_base_java` 数据库。
+
+## 技术栈
+
+- Java 21
+- Spring Boot 3.5.7
+- Maven
+- PostgreSQL
+
+## 目录
+
+```text
+knowledge-base-java-backend
+├─ src/main/java/com/knowledgebase/backend  # 认证、知识、文档、问答及运营接口
+├─ src/main/resources/db/migration          # 数据库结构与字典迁移
+├─ src/main/resources/seed-full.json        # 原型静态数据
+├─ src/main/resources/application.yml
+├─ src/test/java/com/knowledgebase/backend
+│  └─ KnowledgeBaseApplicationTests.java
+├─ scripts/copy-from-node.cjs               # 一次性复制 Node 数据
+└─ pom.xml
+```
+
+## 启动
+
+```powershell
+mvn spring-boot:run
+```
+
+服务默认端口为 `8080`，健康检查为 `GET /health`，业务接口使用 `/api/knowledge` 前缀。前端改用 Java 服务时，将 `VITE_BASE_URL` 指向 `http://127.0.0.1:8080/api/`。
+
+## 数据库连接
+
+Java 项目使用独立数据库 `knowledge_base_java`，通过 SSH 隧道连接 PostgreSQL。默认连接地址为 `127.0.0.1:5433`，数据库用户为 `kb_app`。
+
+启动 SSH 隧道并设置数据库密码：
+
+```powershell
+$env:DB_PASSWORD = "kb_app 的数据库密码"
+mvn spring-boot:run
+```
+
+数据库迁移在 Java 服务启动时自动执行，并记录到 `schema_migrations`。2026-12-03 已将 Node 库的用户、会话、知识、流程状态、文件、组织和枚举复制到新库；这是一份当时的快照，后续两边的数据各自变化。复制脚本会拒绝覆盖已有业务数据。
+
+可通过 `DB_URL`、`DB_USERNAME` 和 `FRONTEND_ORIGIN` 覆盖默认连接及前端来源。密码只通过环境变量提供，不写入项目文件。
+
+配置 `AI_API_KEY` 后，文档抽取会解析已上传的 PDF、DOCX、XLS 或 XLSX，并调用 OpenAI 兼容的 `/chat/completions`；还可配置 `AI_BASE_URL`、`AI_MODEL` 和 `AI_TIMEOUT_MS`。未配置密钥时使用原型候选模板。
+
+## 构建和测试
+
+```powershell
+mvn verify
+```
+
