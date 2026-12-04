@@ -25,7 +25,12 @@ knowledge-base-java-backend
 
 ## 启动
 
+如果 IDE 终端的 `mvn -version` 显示 Java 8，先在当前 PowerShell 终端切换到本机安装的 JDK 21：
+
 ```powershell
+$env:JAVA_HOME = 'D:\DevTools\Java\zulu21.54.201-ca-jdk21.0.13.1-win_x64'
+$env:Path = "$env:JAVA_HOME\bin;$env:Path"
+mvn -version
 mvn spring-boot:run
 ```
 
