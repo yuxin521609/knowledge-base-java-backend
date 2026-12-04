@@ -25,12 +25,19 @@ import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
+/**
+ * ???????????? Context ????? BusinessStore.run ??????????
+ * ?????????????????? Node ?????????
+ */
 @Service
 public class BusinessService {
     private final JdbcTemplate jdbc;
     private final Map<String, Object> seed;
     private final AiExtraction ai;
 
+    /**
+     * ?????????????????????????????
+     */
     public BusinessService(JdbcTemplate jdbc, AiExtraction ai) throws IOException {
         this.jdbc = jdbc;
         this.ai = ai;
@@ -39,41 +46,87 @@ public class BusinessService {
         }
     }
 
+    /**
+     * ?????????????????
+     */
     private String today() { return LocalDate.now().toString(); }
+    /**
+     * ???????????????????? ID?
+     */
     private String id(String prefix) { return prefix + UUID.randomUUID(); }
+    /**
+     * ?????????????
+     */
     private String role(BusinessStore.Context c) { return c.role(); }
+    /**
+     * ??????????????????????????????????????
+     */
     private String ownLib(BusinessStore.Context c) { return role(c).equals("hq") ? "通用库" : role(c).equals("ex") ? "" : str(c.user, "provinceName"); }
+    /**
+     * ???????????????????????????
+     */
     private String ownCity(BusinessStore.Context c) { return str(c.user, "cityName"); }
+    /**
+     * ???????????????????????????????????
+     */
     private String accessPrefix(BusinessStore.Context c) { return Set.of("province", "city").contains(role(c)) ? str(c.user, "organizationCode") : role(c); }
+    /**
+     * ??????? ID ???????????
+     */
     private String accessKey(BusinessStore.Context c, String id) { return accessPrefix(c) + ":" + id; }
+    /**
+     * ??????????????????????????????
+     */
     private boolean sameProvince(BusinessStore.Context c, Map<String, Object> item) {
         return !str(item, "provinceCode").isEmpty() && str(item, "provinceCode").equals(str(c.user, "provinceCode"));
     }
+    /**
+     * ??????????????????????????
+     */
     private boolean sameCity(BusinessStore.Context c, Map<String, Object> item) {
         return sameProvince(c, item) && !str(item, "cityCode").isEmpty() && str(item, "cityCode").equals(str(c.user, "cityCode"));
     }
+    /**
+     * ???????????????????????????????????????
+     */
     private boolean visible(BusinessStore.Context c, Map<String, Object> unit) {
         String stage = str(unit, "stage");
+        // c0、c1 尚在地市或省级审核，后续阶段才向所有角色开放列表可见性。
         if (stage.equals("c0")) return !ownCity(c).isEmpty() && sameCity(c, unit);
         if (stage.equals("c1")) return sameCity(c, unit) || (ownCity(c).isEmpty() && sameProvince(c, unit));
         return true;
     }
+    /**
+     * ???????????????????????????????????????????
+     */
     private boolean locked(BusinessStore.Context c, Map<String, Object> item, String accessField) {
         if (Set.of("hq", "ex").contains(role(c)) || str(item, "lib").equals("通用库") || sameProvince(c, item)) return false;
         return !"granted".equals(str(c.object(accessField).get(accessKey(c, str(item, "id")))));
     }
+    /**
+     * ? ID ??????????????????? 404?
+     */
     private Map<String, Object> unit(BusinessStore.Context c, String id) {
         return c.units.stream().filter(item -> str(item, "id").equals(id)).findFirst()
                 .orElseThrow(() -> new ApiException(404, "知识单元不存在"));
     }
+    /**
+     * ?????? documents ???????????????? 404?
+     */
     private Map<String, Object> document(BusinessStore.Context c, String id) {
         return array(c.state.get("documents")).stream().map(Jsons::object)
                 .filter(item -> str(item, "id").equals(id)).findFirst()
                 .orElseThrow(() -> new ApiException(404, "文档不存在"));
     }
+    /**
+     * ??????????????????????????????????
+     */
     private boolean manageDocument(BusinessStore.Context c, Map<String, Object> doc) {
         return sameProvince(c, doc) && (ownCity(c).isEmpty() || sameCity(c, doc));
     }
+    /**
+     * ???????????????????????????????
+     */
     private boolean pendingExpertReview(Map<String, Object> unit) {
         if (unit.containsKey("expertReviewPending")) return bool(unit.get("expertReviewPending"));
         List<Object> log = array(unit.get("log"));
@@ -81,8 +134,12 @@ public class BusinessService {
                 && !log.isEmpty() && str(array(log.getLast()).get(2)).equals("专家认证");
     }
 
+    /**
+     * ????????????????????????unitAction ???????????????
+     */
     private List<String> actions(BusinessStore.Context c, Map<String, Object> unit) {
         String key = accessKey(c, str(unit, "id"));
+        // 前端按钮与服务端操作校验共用同一组动作，避免只隐藏按钮却允许直接调用接口。
         if (locked(c, unit, "access")) {
             return "pending".equals(str(object(c.object("access").get(key)), "status")) ? List.of() : List.of("request-access");
         }
@@ -111,11 +168,15 @@ public class BusinessService {
         return result;
     }
 
+    /**
+     * ????????????????????????????????????????
+     */
     private Map<String, Object> viewUnit(BusinessStore.Context c, Map<String, Object> item) {
         Map<String, Object> view = copy(item);
         boolean hidden = locked(c, item, "access");
         view.put("expertReviewPending", pendingExpertReview(item));
         if (hidden) {
+            // 列表可展示标题等检索信息，但跨省未授权的正文、依据和流程日志不能返回。
             for (String field : List.of("content", "src", "scope", "by", "hit", "use")) view.put(field, "");
             for (String field : List.of("rule", "returnReason", "shareScope", "versions")) view.remove(field);
             view.put("log", List.of());
@@ -127,6 +188,9 @@ public class BusinessService {
         return view;
     }
 
+    /**
+     * ????????????????????????????????
+     */
     public Object filterOptions() {
         Map<String, Object> options = map("unitType", new ArrayList<>(), "libraryScope", new ArrayList<>(),
                 "qualityLevel", new ArrayList<>(), "unitSource", new ArrayList<>(), "unitStage", new ArrayList<>());
@@ -138,6 +202,9 @@ public class BusinessService {
         return options;
     }
 
+    /**
+     * ???????????????????????????? 400?
+     */
     private String enumValue(String category, String code) {
         List<String> values = jdbc.query("SELECT stored_value FROM knowledge_enum_options WHERE category = ? AND code = ?",
                 (row, index) -> row.getString(1), category, code);
@@ -145,6 +212,9 @@ public class BusinessService {
         return values.getFirst();
     }
 
+    /**
+     * ? page/pageSize ???????????? 10 ????????????????
+     */
     private Map<String, Object> page(List<?> items, Map<String, Object> body) {
         int index;
         int size;
@@ -161,12 +231,18 @@ public class BusinessService {
                 "pageSize", size, "hasMore", to < items.size());
     }
 
+    /**
+     * ?????????????????????????????
+     */
     public Object overview(BusinessStore.Context c) {
         return map("unitCount", c.units.size(), "documentCount", c.array("documents").size(),
                 "todoCount", todos(c).stream().filter(item -> !array(item.get("actions")).isEmpty()).count(),
                 "scope", !ownCity(c).isEmpty() ? ownCity(c) : !ownLib(c).isEmpty() ? ownLib(c) : "专家认证");
     }
 
+    /**
+     * ??????????????????????????????????????
+     */
     public Object listUnits(BusinessStore.Context c, Map<String, Object> filters) {
         String type = str(filters, "type");
         if (!type.isEmpty()) type = enumValue("unit_type", type);
@@ -187,6 +263,7 @@ public class BusinessService {
                         (str(item, "title") + (locked(c, item, "access") ? "" : str(item, "content"))).contains(str(filters, "keyword").trim()))
                 .toList();
         Map<String, Object> counts = new LinkedHashMap<>();
+        // 类型计数基于当前库范围和权限筛选结果，在选中某个类型前统计，供前端展示各类型数量。
         Map<String, String> typeCodes = new HashMap<>();
         jdbc.query("SELECT code, stored_value FROM knowledge_enum_options WHERE category = 'unit_type'",
                 row -> { typeCodes.put(row.getString(2), row.getString(1)); });
@@ -206,12 +283,18 @@ public class BusinessService {
         return response;
     }
 
+    /**
+     * ??????????????????????????????
+     */
     public Object unitDetail(BusinessStore.Context c, String id) {
         Map<String, Object> item = unit(c, id);
         if (!visible(c, item)) throw new ApiException(403, "无权查看该知识单元");
         return viewUnit(c, item);
     }
 
+    /**
+     * ???????????????????????????????????
+     */
     public Object addUnit(BusinessStore.Context c, Map<String, Object> input) {
         if (role(c).equals("ex")) throw new ApiException(403, "专家贡献需总部授权");
         String title = str(input, "title").trim();
@@ -247,6 +330,9 @@ public class BusinessService {
         return viewUnit(c, item);
     }
 
+    /**
+     * ????????????????????????? actions ??????????????????
+     */
     public Object unitAction(BusinessStore.Context c, String id, Map<String, Object> input) {
         Map<String, Object> item = unit(c, id);
         String action = str(input, "action");
@@ -254,6 +340,7 @@ public class BusinessService {
         String reason = str(input, "reason").trim();
         if (Set.of("reject-city", "reject-share", "certify", "reject-expert", "return-expert", "verify").contains(action) && reason.isEmpty())
             throw new ApiException(400, "请填写处理意见或验证结果");
+        // label 进入知识操作日志；下面的状态分支负责阶段、质量等级及授权记录的实际变化。
         String label = Map.ofEntries(
                 Map.entry("confirm-city", "地市确认"), Map.entry("revise-return", "修改后重新确认"), Map.entry("discard-city", "丢弃"),
                 Map.entry("submit-province", "提交省级"), Map.entry("approve-province", "省级审核通过"),
@@ -307,6 +394,9 @@ public class BusinessService {
         return viewUnit(c, item);
     }
 
+    /**
+     * ???????????????????????????????????
+     */
     private Map<String, Object> viewDocument(BusinessStore.Context c, Map<String, Object> doc, boolean withFile) {
         Map<String, Object> view = copy(doc);
         boolean hidden = locked(c, doc, "documentAccess");
@@ -333,6 +423,9 @@ public class BusinessService {
         return view;
     }
 
+    /**
+     * ????????????????????????????????????
+     */
     public Object listDocuments(BusinessStore.Context c, Map<String, Object> filters) {
         String lib = str(filters, "lib");
         String type = str(filters, "type");
@@ -352,12 +445,18 @@ public class BusinessService {
         return result;
     }
 
+    /**
+     * ???????????????????????????????
+     */
     public Object documentDetail(BusinessStore.Context c, String id) {
         Map<String, Object> doc = document(c, id);
         if (locked(c, doc, "documentAccess")) throw new ApiException(403, "无权查看该文档");
         return copy(doc);
     }
 
+    /**
+     * ???????????????????????????????????????
+     */
     public Object requestDocumentAccess(BusinessStore.Context c, String id) {
         Map<String, Object> doc = document(c, id);
         if (Set.of("hq", "ex").contains(role(c)) || sameProvince(c, doc) || str(doc, "lib").equals("通用库"))
@@ -366,12 +465,16 @@ public class BusinessService {
         String existing = str(c.object("documentAccess").get(key));
         if (existing.equals("granted")) return "该文档已授权";
         if (existing.equals("pending")) return "授权申请已提交";
+        // 文档授权状态按“申请方:文档 ID”保存，待办列表据此生成所属省的审批事项。
         c.object("documentAccess").put(key, "pending");
         c.object("documentAccessRequestedAt").put(key, System.currentTimeMillis());
         c.object("documentAccessRequestedBy").put(key, c.actor());
         return "已申请授权";
     }
 
+    /**
+     * ?????????????????????????????
+     */
     public Object decideDocumentAccess(BusinessStore.Context c, String id, String requester, Map<String, Object> body) {
         Map<String, Object> doc = document(c, id);
         if (!requester.matches("[a-zA-Z0-9-]{2,64}") || !(body.get("granted") instanceof Boolean))
@@ -385,6 +488,9 @@ public class BusinessService {
         return status;
     }
 
+    /**
+     * ?????????????????????????????? document_files?
+     */
     public Map<String, Object> upload(BusinessStore.Context c, String filename, String mediaType, byte[] bytes,
             String type, String scene, List<String> tags) {
         if (role(c).equals("ex")) throw new ApiException(403, "专家贡献需总部授权");
@@ -398,11 +504,15 @@ public class BusinessService {
                 "extractedCount", 0, "status", "待抽取", "source", "本库上传", "tags", tags, "candidates", new ArrayList<>());
         if (!ownCity(c).isEmpty()) doc.put("cityCode", c.user.get("cityCode"));
         c.array("documents").addFirst(doc);
+        // 文档列表只保存元数据；原文件由 document_files 的 bytea 字段独立保存。
         jdbc.update("INSERT INTO document_files (document_id, filename, media_type, contents) VALUES (?, ?, ?, ?)",
                 doc.get("id"), filename, mediaType, bytes);
         return doc;
     }
 
+    /**
+     * ?????????? document_files ???????
+     */
     public byte[] download(BusinessStore.Context c, String id) {
         Map<String, Object> doc = document(c, id);
         if (locked(c, doc, "documentAccess")) throw new ApiException(403, "无权下载该文档");
@@ -412,6 +522,9 @@ public class BusinessService {
         return files.getFirst();
     }
 
+    /**
+     * ???????????????????????? 404?
+     */
     public String filename(String id) {
         List<String> files = jdbc.query("SELECT filename FROM document_files WHERE document_id = ?",
                 (row, index) -> row.getString(1), id);
@@ -419,6 +532,9 @@ public class BusinessService {
         return files.getFirst();
     }
 
+    /**
+     * ???????????????????????????????????????????????
+     */
     public Object syncPublished(BusinessStore.Context c) {
         if (role(c).equals("ex")) throw new ApiException(403, "当前角色不能同步成果");
         String lib = ownLib(c);
@@ -432,6 +548,7 @@ public class BusinessService {
         };
         for (int i = 0; i < entries.length; i++) {
             String[] entry = entries[i];
+            // 成果库同步目前只生成可展示的原型元数据，不向 document_files 写入实体文件。
             Map<String, Object> doc = map("id", "CG-" + code + "-" + i, "name", entry[0], "type", entry[1], "lib", lib,
                     "provinceCode", code, "scene", entry[2], "size", entry[3],
                     "by", "成果库同步 · CG-" + code + "-2026-" + entry[4], "uploadedAt", "2026-11-28",
@@ -442,14 +559,23 @@ public class BusinessService {
         return 3;
     }
 
+    /**
+     * ??????????? AI ???????????????????
+     */
     public boolean aiConfigured() { return ai.configured(); }
 
+    /**
+     * ???????????????????? AI ??????????
+     */
     public Map<String, Object> extractableDocument(BusinessStore.Context c, String id) {
         Map<String, Object> doc = document(c, id);
         if (!manageDocument(c, doc)) throw new ApiException(403, "无权抽取该文档");
         return copy(doc);
     }
 
+    /**
+     * ???????????????????????? AI ???????
+     */
     public List<Map<String, Object>> aiCandidates(Map<String, Object> doc, Map<String, Object> body, String id) {
         List<String> selected = array(body.get("selectedTypes")).stream().map(Jsons::str).toList();
         if (selected.stream().anyMatch(type -> !List.of("事实结论", "因素机理", "分析方法", "问答对", "研判案例").contains(type)))
@@ -463,6 +589,9 @@ public class BusinessService {
         return ai.candidates(str(file, "filename"), str(doc, "type"), selected, text);
     }
 
+    /**
+     * ?????????????? AI ??????????????????????
+     */
     public Object extraction(BusinessStore.Context c, String id, Map<String, Object> body, List<Map<String, Object>> aiCandidates) {
         Map<String, Object> doc = document(c, id);
         if (!manageDocument(c, doc)) throw new ApiException(403, "无权抽取该文档");
@@ -473,6 +602,7 @@ public class BusinessService {
         List<Object> defaults = array(templates.get(str(doc, "type")));
         List<Object> types = selected.isEmpty() ? array(c.object("typeTemplates").get(str(doc, "type"))) : selected;
         List<Object> candidates;
+        // 有 AI 结果时直接使用；否则依据文档类型和已选知识类型从种子模板生成候选。
         if (aiCandidates != null) candidates = new ArrayList<>(aiCandidates);
         else if (!selected.isEmpty() || defaults.isEmpty()) {
             candidates = templates.values().stream().flatMap(value -> array(value).stream())
@@ -492,6 +622,9 @@ public class BusinessService {
         return copy(doc);
     }
 
+    /**
+     * ?????????????????????????????
+     */
     public Object reviewCandidate(BusinessStore.Context c, String documentId, String candidateId, Map<String, Object> body) {
         Map<String, Object> doc = document(c, documentId);
         if (!manageDocument(c, doc)) throw new ApiException(403, "无权校核该文档");
@@ -513,6 +646,9 @@ public class BusinessService {
         return copy(doc);
     }
 
+    /**
+     * ?????????????????????????????????????
+     */
     public Object completeExtraction(BusinessStore.Context c, String id) {
         Map<String, Object> doc = document(c, id);
         if (!manageDocument(c, doc)) throw new ApiException(403, "无权完成该文档入库");
@@ -520,6 +656,7 @@ public class BusinessService {
         List<Map<String, Object>> confirmed = array(doc.get("candidates")).stream().map(Jsons::object)
                 .filter(item -> str(item, "status").equals("confirmed")).toList();
         if (confirmed.isEmpty()) throw new ApiException(400, "请至少确认一条候选知识");
+        // 每条已确认候选都生成独立知识 ID，并继承文档所属库和当前用户的审核起点。
         for (int i = 0; i < confirmed.size(); i++) {
             Map<String, Object> candidate = confirmed.get(i);
             String scope = (ownCity(c).isEmpty() ? ownLib(c) : ownCity(c)) + " · " + array(doc.get("tags")).stream().map(Jsons::str).collect(Collectors.joining("、"));
@@ -537,9 +674,13 @@ public class BusinessService {
         return confirmed.size();
     }
 
+    /**
+     * ?????????????????????????????????? AI ???
+     */
     public Object ask(BusinessStore.Context c, String question) {
         String text = question.trim();
         if (text.isEmpty()) throw new ApiException(400, "请输入问题");
+        // 先保留原型场景的关键词匹配，再搜索用户可见知识；这不是调用外部问答模型。
         String key = text.contains("关税") ? "a2" : text.matches(".*(农排|灌溉).*") ? "a4"
                 : text.matches(".*(空调|度夏).*") ? "a3" : text.matches(".*(回落|增速|为什么).*") ? "a1" : "";
         String query = text.toLowerCase();
@@ -575,6 +716,9 @@ public class BusinessService {
         return answer;
     }
 
+    /**
+     * ????????????????????????????????????????
+     */
     public Object qaAction(BusinessStore.Context c, Map<String, Object> input) {
         String action = str(input, "action");
         String question = str(input, "question");
@@ -626,6 +770,7 @@ public class BusinessService {
                 }
             }
             case "delegate" -> {
+                // 兼容新版 recipients 和旧版 assignees 参数，分别给每位补充人生成待办。
                 List<Object> targets = array(input.get("recipients"));
                 if (targets.isEmpty()) {
                     List<Object> roles = array(input.get("assignees"));
@@ -646,6 +791,9 @@ public class BusinessService {
         return map("evaluationCount", c.state.get("evaluationCount"));
     }
 
+    /**
+     * ???????????????????????????????????
+     */
     public Object taxonomyAction(BusinessStore.Context c, Map<String, Object> input) {
         String action = str(input, "action");
         String name = str(input, "name").trim();
@@ -722,6 +870,7 @@ public class BusinessService {
             }
         }
         if (Set.of("add-unified", "rename-unified", "merge-unified", "include-unified", "approve-type").contains(action)) {
+            // 只有影响统一体系的动作增加版本记录，省内标签日常变更不进入该列表。
             List<Object> versions = c.array("taxonomyVersions");
             versions.addFirst("v2." + (versions.size() + 4) + " · " + today() + " · " + (group.isEmpty() ? "场景" : group) + " "
                     + name + " " + (action.equals("rename-unified") ? "改名为 " + target : action.equals("merge-unified") ? "合并到 " + target : "更新"));
@@ -729,6 +878,9 @@ public class BusinessService {
         return copy(taxonomy);
     }
 
+    /**
+     * ???????????????????????????
+     */
     public Object tagDecision(BusinessStore.Context c, String name, Map<String, Object> body) {
         Map<String, Object> tag = c.array("extensions").stream().map(Jsons::object)
                 .filter(item -> str(item, "t").equals(name) && str(item, "prov").equals(ownLib(c)) && str(item, "st").equals("待省确认"))
@@ -744,8 +896,12 @@ public class BusinessService {
         return tag.get("st");
     }
 
+    /**
+     * ???????????????????????????????????????
+     */
     public Object operations(BusinessStore.Context c) {
         List<Map<String, Object>> tasks = new ArrayList<>();
+        // 当前运营看板保留原型任务和指标，任务完成状态来自可持久化的业务快照。
         String[][] templates = {
                 {"dup", "疑似重复 3 组（同一气温弹性在 3 个省重复录入）", "合并", "✓ 已合并，保留最高等级版本"},
                 {"exp", "12 条知识将于 30 天内过期", "通知贡献人", "✓ 已通知 9 位贡献人"},
@@ -772,6 +928,9 @@ public class BusinessService {
                 "taxonomyVersions", new ArrayList<>(c.array("taxonomyVersions")), "typeRequests", new ArrayList<>(c.array("typeRequests")));
     }
 
+    /**
+     * ????????????????????????????
+     */
     public Object runOperation(BusinessStore.Context c, String id) {
         if (!role(c).equals("hq")) throw new ApiException(403, "仅总部知识运营组可处理");
         Map<String, String> done = Map.of("dup", "✓ 已合并，保留最高等级版本", "exp", "✓ 已通知 9 位贡献人",
@@ -781,8 +940,12 @@ public class BusinessService {
         return done.get(id);
     }
 
+    /**
+     * ???????????????????????????????
+     */
     public List<Map<String, Object>> todos(BusinessStore.Context c) {
         List<Map<String, Object>> result = new ArrayList<>();
+        // 待办从已有业务状态即时汇总：知识、授权、问答补充和分类申请没有独立待办表。
         for (Map<String, Object> item : c.units) {
             if (!visible(c, item)) continue;
             boolean pendingReview = pendingExpertReview(item);
@@ -866,11 +1029,17 @@ public class BusinessService {
         return result;
     }
 
+    /**
+     * ?????????????????????????
+     */
     private String lastLog(Map<String, Object> item, int index) {
         List<Object> log = array(item.get("log"));
         return log.isEmpty() ? "—" : str(array(log.getLast()).get(index));
     }
 
+    /**
+     * ?????????????????????????????????
+     */
     public Object accessDecision(BusinessStore.Context c, String key, Map<String, Object> body) {
         Map<String, Object> request = object(c.object("access").get(key));
         if (!str(request, "status").equals("pending") || !sameProvince(c, unit(c, str(request, "unitId"))) || !ownCity(c).isEmpty())
@@ -883,6 +1052,9 @@ public class BusinessService {
         return status;
     }
 
+    /**
+     * ???????????????????????????????
+     */
     public Object expertMention(BusinessStore.Context c, Map<String, Object> body) {
         if (!role(c).equals("ex")) throw new ApiException(403, "仅被邀请的专家可处理");
         Map<String, Object> mention = c.object("expertMention");
@@ -893,6 +1065,9 @@ public class BusinessService {
         return copy(mention);
     }
 
+    /**
+     * ??????????????????????????
+     */
     public Object supplement(BusinessStore.Context c, String id, String action, Map<String, Object> body) {
         Map<String, Object> item = c.array("supplements").stream().map(Jsons::object)
                 .filter(task -> str(task, "id").equals(id)).findFirst()
@@ -909,6 +1084,9 @@ public class BusinessService {
         return "已确认入库";
     }
 
+    /**
+     * ????????????????????????????????
+     */
     public Object operationList(BusinessStore.Context c, String list, Map<String, Object> filters) {
         if (!Set.of("rank", "tasks", "extensions", "taxonomyVersions", "typeRequests").contains(list)) throw new ApiException(404, "运营列表不存在");
         List<Object> items = array(object(operations(c)).get(list));
@@ -920,9 +1098,24 @@ public class BusinessService {
         return page(items, filters);
     }
 
+    /**
+     * ????????????????
+     */
     public Object overviewList(BusinessStore.Context c, Map<String, Object> filters) { return page(array(seed.get("libraries")), filters); }
+    /**
+     * ????????????????
+     */
     public Object samples(String key, Map<String, Object> filters) { return page(array(seed.get(key)), filters); }
+    /**
+     * ???????????????
+     */
     public Object samplesFromTodos(BusinessStore.Context c, Map<String, Object> filters) { return page(todos(c), filters); }
+    /**
+     * ??????????????????????????
+     */
     public Object taxonomy(BusinessStore.Context c) { return copy(c.object("taxonomy")); }
+    /**
+     * ??????????????????
+     */
     public Object templates(BusinessStore.Context c) { return copy(c.object("typeTemplates")); }
 }

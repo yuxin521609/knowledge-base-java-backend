@@ -16,6 +16,9 @@ import org.springframework.core.io.support.EncodedResource;
 import org.springframework.jdbc.datasource.init.ScriptUtils;
 import org.springframework.stereotype.Component;
 
+/**
+ * ???????????? SQL ???? FILES ???? PostgreSQL ??????
+ */
 @Component
 @ConditionalOnProperty(name = "app.migrations.enabled", havingValue = "true", matchIfMissing = true)
 public class DatabaseMigration implements ApplicationRunner {
@@ -27,10 +30,16 @@ public class DatabaseMigration implements ApplicationRunner {
 
     private final DataSource dataSource;
 
+    /**
+     * ??????????
+     */
     public DatabaseMigration(DataSource dataSource) {
         this.dataSource = dataSource;
     }
 
+    /**
+     * ????????????????????????????????????
+     */
     @Override
     public void run(ApplicationArguments args) throws Exception {
         try (Connection connection = dataSource.getConnection()) {
@@ -41,6 +50,7 @@ public class DatabaseMigration implements ApplicationRunner {
                             + "(name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())");
                 }
                 for (String file : FILES) {
+                    // 每个文件只执行一次，执行成功后才把文件名写入迁移记录。
                     try (PreparedStatement check = connection.prepareStatement(
                             "SELECT 1 FROM schema_migrations WHERE name = ?")) {
                         check.setString(1, file);

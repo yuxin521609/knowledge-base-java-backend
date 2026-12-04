@@ -14,6 +14,9 @@ import org.bouncycastle.crypto.generators.SCrypt;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
+/**
+ * ?????????? Node ???????????????? Token ????
+ */
 @Service
 public class AuthService {
     private static final String USER_COLUMNS = "u.id, u.username, u.role, u.organization_code AS \"organizationCode\", "
@@ -24,8 +27,14 @@ public class AuthService {
     private final JdbcTemplate jdbc;
     private final SecureRandom random = new SecureRandom();
 
+    /**
+     * ?? JDBC ?????????????????
+     */
     public AuthService(JdbcTemplate jdbc) { this.jdbc = jdbc; }
 
+    /**
+     * ????????????????????????????
+     */
     private Map<String, Object> user(ResultSet row, int ignored) throws SQLException {
         Map<String, Object> value = Jsons.map(
                 "id", row.getString("id"), "username", row.getString("username"),
@@ -39,6 +48,9 @@ public class AuthService {
         return value;
     }
 
+    /**
+     * ????????? 32 ???? Token???? SHA-256 ?????? 7 ?????
+     */
     public Map<String, Object> login(String username, String password) {
         List<Map<String, Object>> users = jdbc.query("SELECT " + USER_COLUMNS + ", u.password_hash "
                         + "FROM users u JOIN organizations o ON o.code = u.organization_code "
@@ -55,11 +67,15 @@ public class AuthService {
         byte[] bytes = new byte[32];
         random.nextBytes(bytes);
         String token = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+        // 明文 Token 只返回给客户端；数据库中的会话使用摘要作为查找键。
         jdbc.update("INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, now() + interval '7 days')",
                 sha256(token), Long.parseLong(Jsons.str(account, "id")));
         return Jsons.map("token", token, "user", account);
     }
 
+    /**
+     * ?? Bearer Token ?????????????????????
+     */
     public Map<String, Object> authenticate(String authorization) {
         if (authorization == null || !authorization.startsWith("Bearer "))
             throw new ApiException(401, "请先登录");
@@ -72,6 +88,9 @@ public class AuthService {
         return users.getFirst();
     }
 
+    /**
+     * ?????? salt:hash ?????? scrypt????????????
+     */
     private boolean verify(String password, String stored) {
         String[] parts = stored.split(":", 2);
         if (parts.length != 2) return false;
@@ -83,6 +102,9 @@ public class AuthService {
         } catch (IllegalArgumentException error) { return false; }
     }
 
+    /**
+     * ???? Token ? SHA-256 ??????????? Token ???
+     */
     private String sha256(String token) {
         try {
             byte[] digest = MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.UTF_8));

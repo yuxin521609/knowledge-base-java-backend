@@ -23,6 +23,10 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
+/**
+ * HTTP ???????????????????????????? BusinessStore ? BusinessService?
+ * ???????? code?data?message???????????????
+ */
 @RestController
 public class ApiController {
     private final AuthService auth;
@@ -31,6 +35,9 @@ public class ApiController {
     private final JdbcTemplate jdbc;
     private final ObjectMapper json;
 
+    /**
+     * ????????????????????? JSON ????
+     */
     public ApiController(AuthService auth, BusinessStore store, BusinessService business, JdbcTemplate jdbc, ObjectMapper json) {
         this.auth = auth;
         this.store = store;
@@ -39,14 +46,23 @@ public class ApiController {
         this.json = json;
     }
 
+    /**
+     * ????????? Node ???????????
+     */
     private Map<String, Object> success(Object data) { return Jsons.map("code", 0, "data", data, "message", "操作成功"); }
 
+    /**
+     * ?? SELECT 1 ?????????????
+     */
     @GetMapping("/health")
     public Map<String, Object> health() {
         jdbc.queryForObject("SELECT 1", Integer.class);
         return success(Jsons.map("status", "ok"));
     }
 
+    /**
+     * ????????? AuthService ????????
+     */
     @PostMapping("/api/auth/login")
     public Map<String, Object> login(HttpServletRequest request) throws IOException {
         Map<String, Object> body = readBody(request);
@@ -55,6 +71,9 @@ public class ApiController {
         return success(auth.login(Jsons.str(body, "username"), Jsons.str(body, "password")));
     }
 
+    /**
+     * ?? multipart ??????????????????????????
+     */
     @PostMapping(value = "/api/knowledge/documents/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public Map<String, Object> upload(@RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,
             @RequestParam("file") MultipartFile file, @RequestParam("type") String type,
@@ -67,11 +86,17 @@ public class ApiController {
                 bytes(file), type, scene, tags)));
     }
 
+    /**
+     * ??????????????????????????????
+     */
     private byte[] bytes(MultipartFile file) {
         try { return file.getBytes(); }
         catch (IOException error) { throw new ApiException(400, "无法读取上传文件"); }
     }
 
+    /**
+     * ???????????????? UTF-8 ????
+     */
     @PostMapping("/api/knowledge/documents/{id}/file/download")
     public ResponseEntity<byte[]> download(@RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,
             @org.springframework.web.bind.annotation.PathVariable String id) {
@@ -84,6 +109,9 @@ public class ApiController {
                 .body(contents);
     }
 
+    /**
+     * ???????????AI ???????????????????????????????????
+     */
     @RequestMapping(value = "/api/knowledge/**", method = {RequestMethod.GET, RequestMethod.POST})
     public Map<String, Object> knowledge(HttpServletRequest request,
             @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization) throws IOException {
@@ -93,6 +121,7 @@ public class ApiController {
                 .map(part -> URLDecoder.decode(part, StandardCharsets.UTF_8)).toArray(String[]::new);
         Map<String, Object> body = request.getMethod().equals("POST") ? readBody(request) : Jsons.map();
         if (path.equals("units/filter-options") && request.getMethod().equals("GET")) return success(business.filterOptions());
+        // 模型调用可能耗时：先在短事务中校验文档并取副本，调用完成后再开事务保存候选知识。
         if (parts.length == 3 && parts[0].equals("documents") && parts[2].equals("extractions") && business.aiConfigured()) {
             Map<String, Object> doc = store.run(user, c -> business.extractableDocument(c, parts[1]));
             List<Map<String, Object>> candidates = business.aiCandidates(doc, body, parts[1]);
@@ -101,6 +130,9 @@ public class ApiController {
         return success(store.run(user, c -> dispatch(c, parts, body, request.getMethod())));
     }
 
+    /**
+     * ??? JSON ???????????????? Map??? JSON ?? 400?
+     */
     private Map<String, Object> readBody(HttpServletRequest request) throws IOException {
         byte[] bytes = request.getInputStream().readAllBytes();
         if (bytes.length == 0) return Jsons.map();
@@ -108,6 +140,9 @@ public class ApiController {
         catch (Exception error) { throw new ApiException(400, "请求内容无效"); }
     }
 
+    /**
+     * ? HTTP ??????????????????????????????????? 404?
+     */
     private Object dispatch(BusinessStore.Context c, String[] p, Map<String, Object> body, String method) {
         String path = String.join("/", p);
         if (method.equals("GET")) return switch (path) {

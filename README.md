@@ -23,6 +23,8 @@ knowledge-base-java-backend
 └─ pom.xml
 ```
 
+各目录、文件和业务调用关系见 [Java 项目结构与代码说明](docs/Java项目结构与代码说明.md)。
+
 ## 启动
 
 如果 IDE 终端的 `mvn -version` 显示 Java 8，先在当前 PowerShell 终端切换到本机安装的 JDK 21：
@@ -34,7 +36,7 @@ mvn -version
 mvn spring-boot:run
 ```
 
-服务默认端口为 `8080`，健康检查为 `GET /health`，业务接口使用 `/api/knowledge` 前缀。前端改用 Java 服务时，将 `VITE_BASE_URL` 指向 `http://127.0.0.1:8080/api/`。
+服务默认端口为 `8080`，健康检查为 `GET /health`，业务接口使用 `/api/knowledge` 前缀。前端本地联调可运行 `pnpm dev:java`，通过 Vite 将 `/api` 代理到 Java 服务。
 
 ## 数据库连接
 

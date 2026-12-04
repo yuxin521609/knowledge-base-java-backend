@@ -20,12 +20,21 @@ import org.apache.poi.xwpf.extractor.XWPFWordExtractor;
 import org.apache.poi.xwpf.usermodel.XWPFDocument;
 import org.springframework.stereotype.Component;
 
+/**
+ * ??????? AI ????????? PDF?DOCX?XLS ? XLSX??????? OpenAI ?????
+ */
 @Component
 public class AiExtraction {
     private static final List<String> TYPES = List.of("事实结论", "因素机理", "分析方法", "问答对", "研判案例");
 
+    /**
+     * ???????? AI_API_KEY???????????????
+     */
     public boolean configured() { return System.getenv("AI_API_KEY") != null && !System.getenv("AI_API_KEY").isBlank(); }
 
+    /**
+     * ???????? PDFBox ? Apache POI ??????????????????? 400?
+     */
     public String extractText(String filename, byte[] bytes) {
         String lower = filename.toLowerCase(Locale.ROOT);
         try {
@@ -39,6 +48,7 @@ public class AiExtraction {
             }
             if (lower.endsWith(".xlsx") || lower.endsWith(".xls")) {
                 try (var workbook = WorkbookFactory.create(new ByteArrayInputStream(bytes))) {
+                    // 保留工作表名和单元格显示值，方便模型在候选知识中引用来源。
                     DataFormatter formatter = new DataFormatter();
                     StringBuilder result = new StringBuilder();
                     for (var sheet : workbook) {
@@ -58,12 +68,16 @@ public class AiExtraction {
         }
     }
 
+    /**
+     * ??????????????? chat/completions??????????????????
+     */
     public List<Map<String, Object>> candidates(String filename, String documentType, List<String> selectedTypes, String text) {
         String key = System.getenv("AI_API_KEY");
         String base = System.getenv().getOrDefault("AI_BASE_URL", "https://api.openai.com/v1").replaceAll("/$", "");
         String model = System.getenv().getOrDefault("AI_MODEL", "gpt-4o-mini");
         int timeout = Integer.parseInt(System.getenv().getOrDefault("AI_TIMEOUT_MS", "120000"));
         List<String> allowed = selectedTypes.isEmpty() ? TYPES : selectedTypes;
+        // 提示词约束输出结构和知识类型；正文截断防止单次请求无限增大。
         String prompt = "请从下面的业务文档中提取候选知识单元。文档类型：" + documentType + "。允许的知识类型："
                 + String.join("、", allowed) + "。\n只返回 JSON，不要 Markdown，不要解释。格式必须是："
                 + "{\"candidates\":[{\"type\":\"事实结论|因素机理|分析方法|问答对|研判案例\",\"title\":\"简短标题\","
@@ -90,6 +104,7 @@ public class AiExtraction {
             String raw = Jsons.str(Jsons.object(Jsons.object(choices.getFirst()).get("message")), "content").trim();
             raw = raw.replaceFirst("(?is)^```(?:json)?\\s*", "").replaceFirst("(?s)\\s*```$", "");
             List<Map<String, Object>> candidates = new ArrayList<>();
+            // 模型输出仍需逐条校验；不在允许范围内或缺少标题、正文的条目不会入库。
             for (Object value : Jsons.array(Jsons.parse(raw).get("candidates"))) {
                 Map<String, Object> item = Jsons.object(value);
                 String type = Jsons.str(item, "type");
