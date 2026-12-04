@@ -11,12 +11,12 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * ??????????????????? JSONB ??????????????????
+ * 业务事务入口：读取流程快照和知识列表，执行操作后统一写回数据库。
  */
 @Component
 public class BusinessStore {
     /**
-     * ???????????????????????????????????????
+     * 单次业务操作的上下文，保存当前用户、知识列表和流程状态。
      */
     public static class Context {
         public final Map<String, Object> state;
@@ -25,7 +25,7 @@ public class BusinessStore {
         public final List<String> listOrder;
 
         /**
-         * ????????????????
+         * 构造当前数据库事务使用的业务上下文。
          */
         Context(Map<String, Object> state, List<Map<String, Object>> units, Map<String, Object> user, List<String> listOrder) {
             this.state = state;
@@ -35,19 +35,19 @@ public class BusinessStore {
         }
 
         /**
-         * ???????????
+         * 读取当前用户的角色代码。
          */
         public String role() { return Jsons.str(user, "role"); }
         /**
-         * ???????????????????
+         * 读取当前用户名，用于记录操作日志。
          */
         public String actor() { return Jsons.str(user, "username"); }
         /**
-         * ?????????????
+         * 取得流程快照中的对象字段。
          */
         public Map<String, Object> object(String key) { return Jsons.object(state.get(key)); }
         /**
-         * ?????????????
+         * 取得流程快照中的数组字段。
          */
         public List<Object> array(String key) { return Jsons.array(state.get(key)); }
     }
@@ -56,7 +56,7 @@ public class BusinessStore {
     private final TransactionTemplate transaction;
 
     /**
-     * ?? JDBC ??????
+     * 注入数据库访问器和事务模板。
      */
     public BusinessStore(JdbcTemplate jdbc, TransactionTemplate transaction) {
         this.jdbc = jdbc;
@@ -64,7 +64,7 @@ public class BusinessStore {
     }
 
     /**
-     * ?? knowledge_state ?????????????????????????????????? knowledge_units?
+     * 锁定流程状态行，执行业务操作，再保存状态和发生变化的知识单元。
      */
     public <T> T run(Map<String, Object> user, Function<Context, T> action) {
         return transaction.execute(ignored -> {

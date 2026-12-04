@@ -15,7 +15,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
 /**
- * ?????????? Node ???????????????? Token ????
+ * 负责用户登录、密码校验和会话令牌认证。
  */
 @Service
 public class AuthService {
@@ -28,12 +28,12 @@ public class AuthService {
     private final SecureRandom random = new SecureRandom();
 
     /**
-     * ?? JDBC ?????????????????
+     * 注入数据库访问器，用于查询账号、组织及会话。
      */
     public AuthService(JdbcTemplate jdbc) { this.jdbc = jdbc; }
 
     /**
-     * ????????????????????????????
+     * 将数据库查询结果映射为前端使用的用户与地域信息。
      */
     private Map<String, Object> user(ResultSet row, int ignored) throws SQLException {
         Map<String, Object> value = Jsons.map(
@@ -49,7 +49,7 @@ public class AuthService {
     }
 
     /**
-     * ????????? 32 ???? Token???? SHA-256 ?????? 7 ?????
+     * 校验账号密码，生成随机令牌；数据库只保存摘要，会话有效期为七天。
      */
     public Map<String, Object> login(String username, String password) {
         List<Map<String, Object>> users = jdbc.query("SELECT " + USER_COLUMNS + ", u.password_hash "
@@ -74,7 +74,7 @@ public class AuthService {
     }
 
     /**
-     * ?? Bearer Token ?????????????????????
+     * 校验请求中的 Bearer 令牌及过期时间，返回当前用户信息。
      */
     public Map<String, Object> authenticate(String authorization) {
         if (authorization == null || !authorization.startsWith("Bearer "))
@@ -89,7 +89,7 @@ public class AuthService {
     }
 
     /**
-     * ?????? salt:hash ?????? scrypt????????????
+     * 按数据库保存的盐值重新计算密码散列，并安全比较结果。
      */
     private boolean verify(String password, String stored) {
         String[] parts = stored.split(":", 2);
@@ -103,7 +103,7 @@ public class AuthService {
     }
 
     /**
-     * ???? Token ? SHA-256 ??????????? Token ???
+     * 计算令牌的摘要，避免在数据库保存明文令牌。
      */
     private String sha256(String token) {
         try {

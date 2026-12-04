@@ -24,8 +24,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
 /**
- * HTTP ???????????????????????????? BusinessStore ? BusinessService?
- * ???????? code?data?message???????????????
+ * 知识库 HTTP 入口：处理登录、文件传输和业务路由，统一封装接口响应。
  */
 @RestController
 public class ApiController {
@@ -36,7 +35,7 @@ public class ApiController {
     private final ObjectMapper json;
 
     /**
-     * ????????????????????? JSON ????
+     * 注入认证、事务存储、业务规则、数据库访问器及 JSON 解析器。
      */
     public ApiController(AuthService auth, BusinessStore store, BusinessService business, JdbcTemplate jdbc, ObjectMapper json) {
         this.auth = auth;
@@ -47,12 +46,12 @@ public class ApiController {
     }
 
     /**
-     * ????????? Node ???????????
+     * 把业务结果封装为统一的成功响应。
      */
     private Map<String, Object> success(Object data) { return Jsons.map("code", 0, "data", data, "message", "操作成功"); }
 
     /**
-     * ?? SELECT 1 ?????????????
+     * 执行数据库探针，确认服务与数据库连接均可用。
      */
     @GetMapping("/health")
     public Map<String, Object> health() {
@@ -61,7 +60,7 @@ public class ApiController {
     }
 
     /**
-     * ????????? AuthService ????????
+     * 解析登录请求并校验用户名和密码。
      */
     @PostMapping("/api/auth/login")
     public Map<String, Object> login(HttpServletRequest request) throws IOException {
@@ -72,7 +71,7 @@ public class ApiController {
     }
 
     /**
-     * ?? multipart ??????????????????????????
+     * 接收上传文件及文档元数据，鉴权后保存到数据库。
      */
     @PostMapping(value = "/api/knowledge/documents/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public Map<String, Object> upload(@RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,
@@ -87,7 +86,7 @@ public class ApiController {
     }
 
     /**
-     * ??????????????????????????????
+     * 读取上传文件字节；读取失败时返回业务错误。
      */
     private byte[] bytes(MultipartFile file) {
         try { return file.getBytes(); }
@@ -95,7 +94,7 @@ public class ApiController {
     }
 
     /**
-     * ???????????????? UTF-8 ????
+     * 鉴权后返回文件内容，并设置安全的下载响应头。
      */
     @PostMapping("/api/knowledge/documents/{id}/file/download")
     public ResponseEntity<byte[]> download(@RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,
@@ -110,7 +109,7 @@ public class ApiController {
     }
 
     /**
-     * ???????????AI ???????????????????????????????????
+     * 鉴权、解析业务路径，再把请求交给业务服务；AI 调用在写入事务之外执行。
      */
     @RequestMapping(value = "/api/knowledge/**", method = {RequestMethod.GET, RequestMethod.POST})
     public Map<String, Object> knowledge(HttpServletRequest request,
@@ -131,7 +130,7 @@ public class ApiController {
     }
 
     /**
-     * ??? JSON ???????????????? Map??? JSON ?? 400?
+     * 解析 JSON 请求体；空请求体返回空对象，无效 JSON 返回错误。
      */
     private Map<String, Object> readBody(HttpServletRequest request) throws IOException {
         byte[] bytes = request.getInputStream().readAllBytes();
@@ -141,7 +140,7 @@ public class ApiController {
     }
 
     /**
-     * ? HTTP ??????????????????????????????????? 404?
+     * 按请求方法和路径分派知识、文档、问答、分类、待办及运营接口。
      */
     private Object dispatch(BusinessStore.Context c, String[] p, Map<String, Object> body, String method) {
         String path = String.join("/", p);

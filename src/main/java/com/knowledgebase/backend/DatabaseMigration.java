@@ -17,7 +17,7 @@ import org.springframework.jdbc.datasource.init.ScriptUtils;
 import org.springframework.stereotype.Component;
 
 /**
- * ???????????? SQL ???? FILES ???? PostgreSQL ??????
+ * 应用启动时按顺序执行尚未应用的数据库迁移脚本。
  */
 @Component
 @ConditionalOnProperty(name = "app.migrations.enabled", havingValue = "true", matchIfMissing = true)
@@ -31,14 +31,14 @@ public class DatabaseMigration implements ApplicationRunner {
     private final DataSource dataSource;
 
     /**
-     * ??????????
+     * 注入应用使用的数据库连接。
      */
     public DatabaseMigration(DataSource dataSource) {
         this.dataSource = dataSource;
     }
 
     /**
-     * ????????????????????????????????????
+     * 在数据库事务中运行缺失的迁移，并记录已执行的文件名；失败时回滚。
      */
     @Override
     public void run(ApplicationArguments args) throws Exception {

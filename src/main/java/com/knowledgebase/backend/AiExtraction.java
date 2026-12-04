@@ -21,19 +21,19 @@ import org.apache.poi.xwpf.usermodel.XWPFDocument;
 import org.springframework.stereotype.Component;
 
 /**
- * ??????? AI ????????? PDF?DOCX?XLS ? XLSX??????? OpenAI ?????
+ * 解析上传文档并调用 AI 服务生成候选知识，支持 PDF、DOCX 和 Excel 文件。
  */
 @Component
 public class AiExtraction {
     private static final List<String> TYPES = List.of("事实结论", "因素机理", "分析方法", "问答对", "研判案例");
 
     /**
-     * ???????? AI_API_KEY???????????????
+     * 判断是否配置了 AI 密钥；未配置时业务层使用模板候选。
      */
     public boolean configured() { return System.getenv("AI_API_KEY") != null && !System.getenv("AI_API_KEY").isBlank(); }
 
     /**
-     * ???????? PDFBox ? Apache POI ??????????????????? 400?
+     * 按文件格式提取可复制的文本，无法解析时返回业务错误。
      */
     public String extractText(String filename, byte[] bytes) {
         String lower = filename.toLowerCase(Locale.ROOT);
@@ -69,7 +69,7 @@ public class AiExtraction {
     }
 
     /**
-     * ??????????????? chat/completions??????????????????
+     * 调用兼容 OpenAI 的聊天接口，并校验返回的知识类型、标题和正文。
      */
     public List<Map<String, Object>> candidates(String filename, String documentType, List<String> selectedTypes, String text) {
         String key = System.getenv("AI_API_KEY");

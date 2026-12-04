@@ -10,14 +10,14 @@ import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.support.MissingServletRequestPartException;
 
 /**
- * ???????????????? code?data?message ???
+ * 统一把业务异常和未预期异常转换为接口错误响应。
  */
 @RestControllerAdvice
 public class ApiErrors {
     private static final Logger LOG = LoggerFactory.getLogger(ApiErrors.class);
 
     /**
-     * ? ApiException ??????????????????
+     * 使用业务异常携带的状态码和提示返回错误。
      */
     @ExceptionHandler(ApiException.class)
     public ResponseEntity<Object> known(ApiException error) {
@@ -25,7 +25,7 @@ public class ApiErrors {
     }
 
     /**
-     * ? Spring ?????????? 413 ????????
+     * 上传文件超过限制时返回文件大小提示。
      */
     @ExceptionHandler(MaxUploadSizeExceededException.class)
     public ResponseEntity<Object> oversized(MaxUploadSizeExceededException error) {
@@ -33,7 +33,7 @@ public class ApiErrors {
     }
 
     /**
-     * ???????????????? 400?
+     * 缺少表单参数或文件时返回参数错误。
      */
     @ExceptionHandler({MissingServletRequestParameterException.class, MissingServletRequestPartException.class})
     public ResponseEntity<Object> missing(Exception error) {
@@ -41,7 +41,7 @@ public class ApiErrors {
     }
 
     /**
-     * ????????????????????????? 500 ???
+     * 记录未预期异常，并向客户端返回通用服务器错误。
      */
     @ExceptionHandler(Exception.class)
     public ResponseEntity<Object> unexpected(Exception error) {
