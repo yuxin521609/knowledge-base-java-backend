@@ -35,16 +35,15 @@ mvn spring-boot:run
 
 Java 项目使用独立数据库 `knowledge_base_java`，通过 SSH 隧道连接 PostgreSQL。默认连接地址为 `127.0.0.1:5433`，数据库用户为 `kb_app`。
 
-启动 SSH 隧道并设置数据库密码：
+启动 SSH 隧道后，项目会从本地 `.env` 读取数据库密码，再启动服务：
 
 ```powershell
-$env:DB_PASSWORD = "kb_app 的数据库密码"
 mvn spring-boot:run
 ```
 
 数据库迁移在 Java 服务启动时自动执行，并记录到 `schema_migrations`。2026-12-03 已将 Node 库的用户、会话、知识、流程状态、文件、组织和枚举复制到新库；这是一份当时的快照，后续两边的数据各自变化。复制脚本会拒绝覆盖已有业务数据。
 
-可通过 `DB_URL`、`DB_USERNAME` 和 `FRONTEND_ORIGIN` 覆盖默认连接及前端来源。密码只通过环境变量提供，不写入项目文件。
+可通过 `DB_URL`、`DB_USERNAME` 和 `FRONTEND_ORIGIN` 覆盖默认连接及前端来源。`.env` 被 Git 忽略，不会提交到仓库；环境变量 `DB_PASSWORD` 也可以覆盖其中的密码。
 
 配置 `AI_API_KEY` 后，文档抽取会解析已上传的 PDF、DOCX、XLS 或 XLSX，并调用 OpenAI 兼容的 `/chat/completions`；还可配置 `AI_BASE_URL`、`AI_MODEL` 和 `AI_TIMEOUT_MS`。未配置密钥时使用原型候选模板。
 
