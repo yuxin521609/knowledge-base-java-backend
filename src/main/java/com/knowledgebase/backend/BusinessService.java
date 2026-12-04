@@ -173,6 +173,7 @@ public class BusinessService {
     private Map<String, Object> viewUnit(BusinessStore.Context c, Map<String, Object> item) {
         Map<String, Object> view = copy(item);
         boolean hidden = locked(c, item, "access");
+        view.put("flowStatus", flowStatus(item));
         view.put("expertReviewPending", pendingExpertReview(item));
         if (hidden) {
             // 列表可展示标题等检索信息，但跨省未授权的正文、依据和流程日志不能返回。
@@ -185,6 +186,38 @@ public class BusinessService {
                 ? "none" : str(object(c.object("access").get(accessKey(c, str(item, "id")))), "status"));
         view.put("actions", actions(c, item));
         return view;
+    }
+
+    private String flowStatus(Map<String, Object> unit) {
+        String stage = str(unit, "stage");
+        int level = number(unit, "lv");
+        boolean inProvince = Set.of("p", "s", "g").contains(stage);
+        boolean headquartersOrigin = str(unit, "lib").equals("通用库") && str(unit, "origin").isEmpty();
+        List<Map.Entry<String, Boolean>> steps = new ArrayList<>();
+        if (!str(unit, "city").isEmpty()) {
+            steps.add(Map.entry("地市录入", true));
+            steps.add(Map.entry("地市确认", level >= 1 || !stage.equals("c0")));
+            steps.add(Map.entry("省级审核", inProvince));
+            steps.add(Map.entry("入省级库", inProvince));
+        } else if (headquartersOrigin) {
+            steps.add(Map.entry("总部录入", true));
+            steps.add(Map.entry("总部认可", level >= 1));
+        } else {
+            steps.add(Map.entry("省级录入", true));
+            steps.add(Map.entry("省级认可", level >= 1));
+        }
+        steps.add(Map.entry("专家认证", level >= 2));
+        if (!headquartersOrigin) steps.add(Map.entry("省级认可专家认证", level >= 2 && !pendingExpertReview(unit)));
+        steps.add(Map.entry("后验验证", level >= 3));
+        if (!headquartersOrigin && !str(unit, "type").equals("事实结论")) {
+            steps.add(Map.entry("申请共享", Set.of("s", "g").contains(stage)));
+            steps.add(Map.entry("总部审核", stage.equals("g")));
+            steps.add(Map.entry("入通用库", stage.equals("g")));
+        }
+        String last = steps.getLast().getKey();
+        for (Map.Entry<String, Boolean> step : steps)
+            if (!step.getValue()) return bool(unit.get("trial")) && step == steps.getLast() ? last + "（试用）" : step.getKey();
+        return bool(unit.get("trial")) ? last + "（试用）" : last;
     }
 
     /**
@@ -211,9 +244,7 @@ public class BusinessService {
         return values.getFirst();
     }
 
-    /**
-     * 按页码对列表分页，每页最多 10 条。
-     */
+    /** 列表默认每页 10 条，最多 50 条，与前端分页选项一致。 */
     private Map<String, Object> page(List<?> items, Map<String, Object> body) {
         int index;
         int size;
@@ -221,8 +252,8 @@ public class BusinessService {
             index = body.containsKey("page") ? number(body.get("page")) : 1;
             size = body.containsKey("pageSize") ? number(body.get("pageSize")) : 10;
         } catch (RuntimeException error) { throw new ApiException(400, "页码无效"); }
-        if (index < 1 || size < 1 || size > 10 || (long) (index - 1) * size > Integer.MAX_VALUE)
-            throw new ApiException(400, "页码无效或每页超过 10 条");
+        if (index < 1 || size < 1 || size > 50 || (long) (index - 1) * size > Integer.MAX_VALUE)
+            throw new ApiException(400, "页码无效或每页超过 50 条");
         int offset = (index - 1) * size;
         int from = Math.min(offset, items.size());
         int to = Math.min(from + size, items.size());
