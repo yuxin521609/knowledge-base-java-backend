@@ -18,7 +18,9 @@ knowledge-base-java-backend
 ├─ src/main/resources/seed-full.json        # 原型静态数据
 ├─ src/main/resources/application.yml
 ├─ src/test/java/com/knowledgebase/backend
-│  └─ KnowledgeBaseApplicationTests.java
+│  ├─ KnowledgeBaseApplicationTests.java
+│  ├─ BusinessServicePaginationTests.java
+│  └─ BusinessServiceFlowStatusTests.java
 ├─ scripts/copy-from-node.cjs               # 一次性复制 Node 数据
 └─ pom.xml
 ```
