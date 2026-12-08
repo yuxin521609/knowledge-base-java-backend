@@ -12,13 +12,16 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import org.springframework.core.io.ClassPathResource;
@@ -100,7 +103,8 @@ public class BusinessService {
      */
     private boolean locked(BusinessStore.Context c, Map<String, Object> item, String accessField) {
         if (Set.of("hq", "ex").contains(role(c)) || str(item, "lib").equals("通用库") || sameProvince(c, item)) return false;
-        return !"granted".equals(str(c.object(accessField).get(accessKey(c, str(item, "id")))));
+        Object access = c.object(accessField).get(accessKey(c, str(item, "id")));
+        return !"granted".equals(accessField.equals("access") ? str(object(access), "status") : str(access));
     }
     /**
      * 按标识查询知识单元，不存在时返回错误。
@@ -365,6 +369,7 @@ public class BusinessService {
      */
     public Object unitAction(BusinessStore.Context c, String id, Map<String, Object> input) {
         Map<String, Object> item = unit(c, id);
+        if (!visible(c, item)) throw new ApiException(403, "当前角色或状态不允许此操作");
         String action = str(input, "action");
         if (!actions(c, item).contains(action)) throw new ApiException(403, "当前角色或状态不允许此操作");
         String reason = str(input, "reason").trim();
@@ -658,6 +663,7 @@ public class BusinessService {
     public Object reviewCandidate(BusinessStore.Context c, String documentId, String candidateId, Map<String, Object> body) {
         Map<String, Object> doc = document(c, documentId);
         if (!manageDocument(c, doc)) throw new ApiException(403, "无权校核该文档");
+        if (!str(doc, "status").equals("待逐条校核")) throw new ApiException(400, "文档当前不在校核阶段");
         Map<String, Object> candidate = array(doc.get("candidates")).stream().map(Jsons::object)
                 .filter(item -> str(item, "id").equals(candidateId)).findFirst()
                 .orElseThrow(() -> new ApiException(400, "候选知识当前状态不可处理"));
@@ -669,7 +675,11 @@ public class BusinessService {
             if (!str(candidate, "status").equals("pending") || !Set.of("confirm", "discard").contains(action))
                 throw new ApiException(400, "候选知识当前状态不可处理");
             if (action.equals("discard") && str(body, "reason").isBlank()) throw new ApiException(400, "丢弃候选知识时请填写原因");
-            if (action.equals("confirm") && body.containsKey("content")) candidate.put("content", body.get("content"));
+            if (action.equals("confirm")) {
+                String content = body.containsKey("content") ? str(body, "content") : str(candidate, "content");
+                if (content.isBlank()) throw new ApiException(400, "候选知识正文不能为空");
+                candidate.put("content", content);
+            }
             candidate.put("status", action.equals("confirm") ? "confirmed" : "discarded");
             if (action.equals("discard")) candidate.put("discardReason", str(body, "reason").trim());
         }
@@ -755,7 +765,7 @@ public class BusinessService {
         switch (action) {
             case "adopt", "revise" -> {
                 Map<String, Object> item = unit(c, str(input, "unitId"));
-                if (!str(item, "type").equals("问答对") || locked(c, item, "access")) throw new ApiException(403, "不能采用该问答");
+                if (!str(item, "type").equals("问答对") || !visible(c, item) || locked(c, item, "access")) throw new ApiException(403, "不能采用该问答");
                 if (action.equals("revise")) {
                     String content = str(input, "content").trim();
                     if (content.isEmpty()) throw new ApiException(400, "请填写修改后的回答");
@@ -769,6 +779,7 @@ public class BusinessService {
                 array(item.get("log")).add(List.of(today(), c.actor(), action.equals("adopt") ? "采用问答" : "修订并采用", "问题：" + question));
             }
             case "confirm" -> {
+                if (role(c).equals("ex")) throw new ApiException(403, "专家贡献需总部授权");
                 String content = str(input, "content").trim();
                 if (content.isEmpty()) throw new ApiException(400, "请填写确认后的回答");
                 Map<String, Object> item = map("id", id("N"), "type", "问答对", "title", question, "content", content,
@@ -783,15 +794,18 @@ public class BusinessService {
                 c.state.put("evaluationCount", number(c.state, "evaluationCount") + 1);
             }
             case "good", "bad" -> {
-                c.array("feedback").add(map("question", question, "helpful", action.equals("good"), "at", today()));
+                List<Map<String, Object>> references = new ArrayList<>();
                 if (action.equals("good")) {
                     List<Object> refs = input.containsKey("referenceIds") ? array(input.get("referenceIds"))
                             : str(input, "unitId").isEmpty() ? List.of() : List.of(input.get("unitId"));
-                    for (Object ref : refs) {
+                    for (Object ref : new LinkedHashSet<>(refs)) {
                         Map<String, Object> item = unit(c, str(ref));
-                        item.put("cites", number(item, "cites") + 1);
+                        if (!visible(c, item) || locked(c, item, "access")) throw new ApiException(403, "无权引用该知识");
+                        references.add(item);
                     }
                 }
+                c.array("feedback").add(map("question", question, "helpful", action.equals("good"), "at", today()));
+                references.forEach(item -> item.put("cites", number(item, "cites") + 1));
             }
             case "evaluate" -> {
                 if (!c.array("evaluated").contains(question)) {
@@ -829,12 +843,14 @@ public class BusinessService {
         String name = str(input, "name").trim();
         String group = str(input, "group");
         String target = str(input, "target").trim();
+        if (!Set.of("add-unified", "rename-unified", "merge-unified", "add-extension", "request-type", "approve-type", "reject-type",
+                "request-unified", "confirm-extension", "include-unified", "keep-provincial").contains(action))
+            throw new ApiException(400, "操作无效");
         if (name.isEmpty()) throw new ApiException(400, "请填写名称");
+        boolean provinceUser = !Set.of("hq", "ex").contains(role(c)) && ownCity(c).isEmpty() && !ownLib(c).isEmpty();
         Map<String, Object> taxonomy = c.object("taxonomy");
         List<Object> unified = array(taxonomy.get(group));
         List<Object> extensions = c.array("extensions");
-        Map<String, Object> extension = extensions.stream().map(Jsons::object).filter(item -> str(item, "t").equals(name))
-                .findFirst().orElse(null);
         if (Set.of("add-unified", "rename-unified", "merge-unified", "include-unified", "keep-provincial", "approve-type", "reject-type")
                 .contains(action) && !role(c).equals("hq")) throw new ApiException(403, "仅总部可维护统一体系");
         if (Set.of("add-unified", "rename-unified", "merge-unified").contains(action) && !taxonomy.containsKey(group))
@@ -858,10 +874,12 @@ public class BusinessService {
                 }
             }
             case "add-extension" -> {
-                if (Set.of("hq", "ex").contains(role(c))) throw new ApiException(400, "请选择省市身份");
+                if (Set.of("hq", "ex").contains(role(c)) || ownLib(c).isEmpty()) throw new ApiException(403, "仅省市用户可添加扩展标签");
+                if (!array(taxonomy.get("场景")).contains(group) && !array(taxonomy.get("九大类因素")).contains(group))
+                    throw new ApiException(400, "请选择有效的场景或因素分类");
                 if (extensions.stream().map(Jsons::object).anyMatch(item -> str(item, "t").equals(name) && str(item, "prov").equals(ownLib(c))))
                     throw new ApiException(400, "该标签已存在");
-                extensions.add(map("t", name, "parent", group.isEmpty() ? "气象气候" : group,
+                extensions.add(map("t", name, "parent", group,
                         "unit", ownCity(c).isEmpty() ? ownLib(c) : ownCity(c), "prov", ownLib(c), "n", 0,
                         "st", ownCity(c).isEmpty() ? "本省可用" : "待省确认"));
             }
@@ -883,7 +901,19 @@ public class BusinessService {
                 }
             }
             default -> {
-                if (extension == null) throw new ApiException(404, "标签不存在");
+                if (Set.of("request-unified", "confirm-extension").contains(action) && !provinceUser)
+                    throw new ApiException(403, "仅省级用户可处理本省标签");
+                String province = str(input, "province").trim();
+                if (!role(c).equals("hq")) {
+                    if (!province.isEmpty() && !province.equals(ownLib(c))) throw new ApiException(403, "无权处理其他省份标签");
+                    province = ownLib(c);
+                }
+                final String selectedProvince = province;
+                List<Map<String, Object>> matches = extensions.stream().map(Jsons::object)
+                        .filter(item -> str(item, "t").equals(name) && (selectedProvince.isEmpty() || str(item, "prov").equals(selectedProvince))).toList();
+                if (matches.isEmpty()) throw new ApiException(404, "本省标签不存在或无权处理");
+                if (matches.size() > 1) throw new ApiException(400, "同名标签存在于多个省份，请指定省份");
+                Map<String, Object> extension = matches.getFirst();
                 String status = str(extension, "st");
                 if (action.equals("request-unified") && (!ownCity(c).isEmpty() || !str(extension, "prov").equals(ownLib(c)) || !status.equals("本省可用")))
                     throw new ApiException(403, "仅本省可用标签可申请");
@@ -912,26 +942,42 @@ public class BusinessService {
      * 由省级用户确认或合并地市新增标签。
      */
     public Object tagDecision(BusinessStore.Context c, String name, Map<String, Object> body) {
+        String action = str(body, "action");
+        if (!Set.of("confirm", "merge").contains(action)) throw new ApiException(400, "操作无效");
+        if (Set.of("hq", "ex").contains(role(c)) || !ownCity(c).isEmpty() || ownLib(c).isEmpty())
+            throw new ApiException(403, "仅省级用户可处理本省标签");
         Map<String, Object> tag = c.array("extensions").stream().map(Jsons::object)
                 .filter(item -> str(item, "t").equals(name) && str(item, "prov").equals(ownLib(c)) && str(item, "st").equals("待省确认"))
                 .findFirst().orElseThrow(() -> new ApiException(403, "无权处理该标签"));
-        if (!ownCity(c).isEmpty()) throw new ApiException(403, "无权处理该标签");
-        if (str(body, "action").equals("merge")) {
+        if (action.equals("merge")) {
+            String targetName = str(body, "target").trim();
             Map<String, Object> target = c.array("extensions").stream().map(Jsons::object)
-                    .filter(item -> str(item, "t").equals(str(body, "target")) && str(item, "prov").equals(ownLib(c)) && str(item, "st").equals("本省可用"))
+                    .filter(item -> str(item, "t").equals(targetName) && str(item, "prov").equals(ownLib(c)) && str(item, "st").equals("本省可用"))
                     .findFirst().orElseThrow(() -> new ApiException(400, "请选择已有的本省标签"));
             tag.put("st", "已合并");
+            tag.put("mergedInto", targetName);
             target.put("n", number(target, "n") + number(tag, "n"));
+            for (Object value : c.array("documents")) {
+                Map<String, Object> doc = object(value);
+                if (str(doc, "lib").equals(ownLib(c))) doc.put("tags", array(doc.get("tags")).stream()
+                        .map(item -> str(item).equals(name) ? targetName : item).distinct().toList());
+            }
+            for (Map<String, Object> unit : c.units) {
+                if (!sameProvince(c, unit)) continue;
+                String scope = str(unit, "scope");
+                unit.put("scope", Arrays.stream(scope.split("(?<=[、·，,；;])|(?=[、·，,；;])", -1))
+                        .map(part -> part.trim().equals(name) ? part.replace(name, targetName) : part).collect(Collectors.joining()));
+            }
         } else tag.put("st", "本省可用");
         return tag.get("st");
     }
 
     /**
-     * 组装运营看板；部分指标和文案来自原型样例。
+     * 组装运营看板，数量和贡献统计来自当前业务数据。
      */
     public Object operations(BusinessStore.Context c) {
         List<Map<String, Object>> tasks = new ArrayList<>();
-        // 当前运营看板保留原型任务和指标，任务完成状态来自可持久化的业务快照。
+        // 治理任务保留现有处理流程，完成状态来自可持久化的业务快照。
         String[][] templates = {
                 {"dup", "疑似重复 3 组（同一气温弹性在 3 个省重复录入）", "合并", "✓ 已合并，保留最高等级版本"},
                 {"exp", "12 条知识将于 30 天内过期", "通知贡献人", "✓ 已通知 9 位贡献人"},
@@ -942,20 +988,62 @@ public class BusinessService {
                 "done", c.object("operationResults").getOrDefault(task[0], role(c).equals("hq") ? "" : "总部运营组负责")));
         long verified = c.units.stream().filter(item -> number(item, "lv") == 3).count();
         List<Object> kpis = List.of(
-                map("label", "知识单元（全平台）", "value", "14,294", "note", "本月新增 612 · 原型样例 " + c.units.size() + " 条"),
-                map("label", "问答评测集", "value", c.state.get("evaluationCount") + " 题", "note", "通过率 84% · 目标常见问题全覆盖"),
-                map("label", "后验验证占比", "value", "24%", "note", "原型样例 " + verified + "/" + c.units.size()),
-                map("label", "研判后验命中率", "value", "82%", "note", "较上季 +5 个百分点"));
-        List<Object> rank = List.of(
-                map("name", "福建 林工", "unit", "福建", "count", 86, "cites", 412, "hit", "89%"),
-                map("name", "总部 需求分析组", "unit", "总部", "count", 203, "cites", 1880, "hit", "86%"),
-                map("name", "江苏 吴工", "unit", "江苏", "count", 64, "cites", 330, "hit", "84%"),
-                map("name", "泉州 郑工", "unit", "泉州（福建）", "count", 23, "cites", 61, "hit", "85%"),
-                map("name", "蒙东 赵工", "unit", "蒙东", "count", 41, "cites", 156, "hit", "88%"),
-                map("name", "王教授（专家）", "unit", "柔性专家", "count", "认证 46", "cites", 270, "hit", "87%"));
-        return map("kpis", kpis, "rank", rank, "tasks", tasks, "taxonomy", copy(c.object("taxonomy")),
+                map("label", "知识单元（全平台）", "value", String.valueOf(c.units.size()), "note", "已保存的知识单元总数"),
+                map("label", "问答评测集", "value", number(c.state, "evaluationCount") + " 题", "note", "已加入评测集的问题"),
+                map("label", "后验验证占比", "value", c.units.isEmpty() ? "0%" : Math.round(verified * 100.0 / c.units.size()) + "%", "note", "已验证 " + verified + " / 总数 " + c.units.size()),
+                map("label", "研判后验命中率", "value", averageHit(c.units.stream().filter(item -> number(item, "lv") == 3).toList()), "note", "已填写百分比验证结果的平均值"));
+        return map("kpis", kpis, "home", operationHome(c), "rank", contributionRank(c), "tasks", tasks, "taxonomy", copy(c.object("taxonomy")),
                 "extensions", Jsons.parse(Jsons.write(map("v", c.array("extensions")))).get("v"),
                 "taxonomyVersions", new ArrayList<>(c.array("taxonomyVersions")), "typeRequests", new ArrayList<>(c.array("typeRequests")));
+    }
+
+    private String averageHit(List<Map<String, Object>> units) {
+        var values = units.stream().mapToDouble(item -> {
+            var match = Pattern.compile("(\\d+(?:\\.\\d+)?)\\s*[%％]").matcher(str(item, "hit"));
+            return match.find() ? Double.parseDouble(match.group(1)) : Double.NaN;
+        }).filter(value -> Double.isFinite(value) && value >= 0 && value <= 100).average();
+        return values.isPresent() ? Math.round(values.getAsDouble()) + "%" : "—";
+    }
+
+    private Map<String, Object> operationHome(BusinessStore.Context c) {
+        String title = role(c).equals("hq") ? "总部 · 知识运营视角"
+                : role(c).equals("ex") ? "柔性专家 · " + c.actor()
+                : !ownCity(c).isEmpty() ? ownCity(c) + "市公司 · " + ownLib(c) + "省级库房（地市）"
+                : ownLib(c) + "省公司 · 我的库房";
+        return map("title", title, "documentCount", c.array("documents").size(),
+                "unitCount", c.units.stream().filter(item -> visible(c, item)).count(),
+                "ruleCount", jdbc.queryForObject("SELECT COUNT(*) FROM knowledge_rules", Long.class));
+    }
+
+    private List<Map<String, Object>> contributionRank(BusinessStore.Context c) {
+        var groups = c.units.stream().filter(item -> visible(c, item))
+                .collect(Collectors.groupingBy(item -> str(item, "by"), LinkedHashMap::new, Collectors.toList()));
+        return groups.entrySet().stream().map(entry -> {
+            List<Map<String, Object>> units = entry.getValue();
+            return map("name", entry.getKey().isEmpty() ? "未署名" : entry.getKey(), "unit", str(units.getFirst(), "lib"),
+                    "count", units.size(), "cites", units.stream().mapToInt(item -> number(item, "cites")).sum(), "hit", averageHit(units));
+        }).sorted(Comparator.<Map<String, Object>>comparingDouble(item -> number(item, "cites")
+                * (str(item, "hit").equals("—") ? 0 : Double.parseDouble(str(item, "hit").replace("%", ""))))
+                .reversed().thenComparing(item -> str(item, "name"))).toList();
+    }
+
+    /** 当前身份的可处理待办和可申请共享知识，按现有权限规则生成。 */
+    public List<Map<String, Object>> operationReminders(BusinessStore.Context c) {
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (var todo : todos(c)) {
+            if (array(todo.get("actions")).isEmpty()) continue;
+            result.add(map("id", todo.get("id"), "title", todo.get("title"), "action", "todos", "label",
+                    role(c).equals("ex") ? "去处理" : "去审核", "sourceId", todo.get("sourceId")));
+        }
+        c.units.stream().filter(item -> visible(c, item) && actions(c, item).contains("request-share")).findFirst().ifPresent(item ->
+                result.add(map("id", "share-" + str(item, "id"), "title", "「" + str(item, "title") + "」已后验验证（" + str(item, "hit") + "），可申请全网共享",
+                        "action", "share", "label", "去申请", "sourceId", item.get("id"))));
+        if (!ownCity(c).isEmpty()) c.units.stream().filter(item -> sameCity(c, item) && str(item, "stage").equals("c1")).forEach(item ->
+                result.add(map("id", "submitted-" + str(item, "id"), "title", "「" + str(item, "title") + "」省级审核中",
+                        "action", "unit", "label", "查看", "sourceId", item.get("id"))));
+        if (role(c).equals("hq") && c.object("operationResults").size() < 4)
+            result.add(map("id", "governance", "title", "本月运营任务待处理", "action", "contribution", "label", "去处理", "sourceId", ""));
+        return result;
     }
 
     /**
@@ -1027,16 +1115,16 @@ public class BusinessService {
         if (!role(c).equals("hq") && !role(c).equals("ex") && ownCity(c).isEmpty()) for (Object value : c.array("extensions")) {
             Map<String, Object> item = object(value);
             if (str(item, "prov").equals(ownLib(c)) && str(item, "st").equals("待省确认"))
-                result.add(map("id", "tag-" + item.get("t"), "title", item.get("unit") + "市新建标签「" + item.get("t") + "」",
+                result.add(map("id", "tag-" + item.get("prov") + ":" + item.get("t"), "title", item.get("unit") + "市新建标签「" + item.get("t") + "」",
                         "category", "标签", "sourceId", item.get("t"), "actions", List.of("confirm-tag", "merge-tag"),
-                        "status", "待省确认", "owner", item.get("unit")));
+                        "status", "待省确认", "owner", item.get("unit"), "province", item.get("prov")));
         }
         if (role(c).equals("hq")) {
             for (Object value : c.array("extensions")) {
                 Map<String, Object> item = object(value);
-                if (str(item, "st").equals("申请纳入统一")) result.add(map("id", "unified-" + item.get("t"),
+                if (str(item, "st").equals("申请纳入统一")) result.add(map("id", "unified-" + item.get("prov") + ":" + item.get("t"),
                         "title", item.get("unit") + "申请将「" + item.get("t") + "」纳入统一体系", "category", "标签",
-                        "sourceId", item.get("t"), "actions", List.of("approve-tag", "keep-tag"), "status", "待审核", "owner", item.get("unit")));
+                        "sourceId", item.get("t"), "actions", List.of("approve-tag", "keep-tag"), "status", "待审核", "owner", item.get("unit"), "province", item.get("prov")));
             }
             for (Object value : c.array("typeRequests")) {
                 Map<String, Object> item = object(value);
@@ -1118,6 +1206,9 @@ public class BusinessService {
      * 筛选运营列表并分页，扩展标签受省份权限限制。
      */
     public Object operationList(BusinessStore.Context c, String list, Map<String, Object> filters) {
+        if (list.equals("reminders")) return page(operationReminders(c), filters);
+        if (list.equals("rules")) return page(jdbc.query("SELECT data FROM knowledge_rules ORDER BY id",
+                (row, index) -> Jsons.parse(row.getString(1))), filters);
         if (!Set.of("rank", "tasks", "extensions", "taxonomyVersions", "typeRequests").contains(list)) throw new ApiException(404, "运营列表不存在");
         List<Object> items = array(object(operations(c)).get(list));
         if (list.equals("extensions")) items = items.stream().map(Jsons::object)
@@ -1129,9 +1220,28 @@ public class BusinessService {
     }
 
     /**
-     * 返回原型知识库概览的分页结果。
+     * 按现有数据统计各库资产，并返回当前身份的权限说明。
      */
-    public Object overviewList(BusinessStore.Context c, Map<String, Object> filters) { return page(array(seed.get("libraries")), filters); }
+    public Object overviewList(BusinessStore.Context c, Map<String, Object> filters) {
+        Set<String> names = new LinkedHashSet<>();
+        names.add("通用库");
+        names.addAll(jdbc.queryForList("SELECT name FROM organizations WHERE kind = 'province' ORDER BY code", String.class));
+        c.units.forEach(item -> names.add(str(item, "lib")));
+        c.array("documents").forEach(item -> names.add(str(object(item), "lib")));
+        names.remove("");
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (String name : names) {
+            boolean mine = name.equals(ownLib(c));
+            String permission = role(c).equals("hq") ? mine ? "维护" : "运营查看"
+                    : role(c).equals("ex") ? "认证范围内可见" : name.equals("通用库") ? "只读调用"
+                    : mine ? ownCity(c).isEmpty() ? "维护" : "本市上传 · 全省可读" : "目录可见 · 内容需授权";
+            List<Map<String, Object>> units = c.units.stream().filter(item -> str(item, "lib").equals(name) && visible(c, item)).toList();
+            result.add(map("name", name, "description", name.equals("通用库") ? "总部建设 · 全网共用" : "省级库", "mine", mine, "permission", permission,
+                    "documents", c.array("documents").stream().filter(item -> str(object(item), "lib").equals(name)).count(),
+                    "units", units.size(), "verified", units.stream().filter(item -> number(item, "lv") == 3).count()));
+        }
+        return page(result, filters);
+    }
     /**
      * 返回指定原型样例列表的分页结果。
      */

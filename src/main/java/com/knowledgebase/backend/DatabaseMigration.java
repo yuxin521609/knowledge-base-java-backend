@@ -25,7 +25,7 @@ public class DatabaseMigration implements ApplicationRunner {
 
     private static final String[] FILES = {
             "001_initial.sql", "002_business.sql", "003_units_pagination.sql",
-            "004_knowledge_enums.sql", "005_unit_stage_enums.sql", "006_organizations.sql"
+            "004_knowledge_enums.sql", "005_unit_stage_enums.sql", "006_organizations.sql", "007_operations_rules.sql"
     };
 
     private final DataSource dataSource;
@@ -46,6 +46,7 @@ public class DatabaseMigration implements ApplicationRunner {
             connection.setAutoCommit(false);
             try {
                 try (Statement statement = connection.createStatement()) {
+                    statement.execute("SELECT pg_advisory_xact_lock(73421609)");
                     statement.execute("CREATE TABLE IF NOT EXISTS schema_migrations "
                             + "(name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())");
                 }

@@ -60,6 +60,10 @@ mvn spring-boot:run
 
 数据库迁移在 Java 服务启动时自动执行，并记录到 `schema_migrations`。2026-12-03 已将 Node 库的用户、会话、知识、流程状态、文件、组织和枚举复制到新库；这是一份当时的快照，后续两边的数据各自变化。复制脚本会拒绝覆盖已有业务数据。
 
+运营页使用 `007_operations_rules.sql` 创建 `knowledge_rules` 规则目录，首次导入交互原型中的 26 条规则定义；重复执行不覆盖已有记录。`GET /api/knowledge/operations` 增加 `home` 数量与角色标题，`POST /api/knowledge/operations/reminders/list-page` 返回当前身份的操作提醒，`POST /api/knowledge/operations/rules/list-page` 分页查询规则说明、公式、参数和版本。库房统计与权限说明、贡献排行及验证占比从业务数据汇总，治理任务保留原有处理状态流程。
+
+扩展标签通过 `POST /api/knowledge/taxonomy/actions` 新增、确认、申请纳入统一体系及总部审批；新增需非空名称和已有场景或因素分类，同省禁止重名。地域权限以登录账号为准，总部处理跨省同名标签需传 `province`。`POST /api/knowledge/taxonomy/tags/:name/decision` 支持省级 `confirm` 或 `merge`（需 `target`）；合并保存 `mergedInto`、累计使用数并更新本省文档标签和知识适用范围。标签及审批状态保存在现有 `knowledge_state.payload`，知识引用保存在 `knowledge_units.data`，无需额外建表。
+
 可通过 `DB_URL`、`DB_USERNAME` 和 `FRONTEND_ORIGIN` 覆盖默认连接及前端来源。`.env` 被 Git 忽略，不会提交到仓库；环境变量 `DB_PASSWORD` 也可以覆盖其中的密码。
 
 配置 `AI_API_KEY` 后，文档抽取会解析已上传的 PDF、DOCX、XLS 或 XLSX，并调用 OpenAI 兼容的 `/chat/completions`；还可配置 `AI_BASE_URL`、`AI_MODEL` 和 `AI_TIMEOUT_MS`。未配置密钥时使用原型候选模板。

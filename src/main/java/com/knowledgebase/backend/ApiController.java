@@ -121,7 +121,7 @@ public class ApiController {
         Map<String, Object> body = request.getMethod().equals("POST") ? readBody(request) : Jsons.map();
         if (path.equals("units/filter-options") && request.getMethod().equals("GET")) return success(business.filterOptions());
         // 模型调用可能耗时：先在短事务中校验文档并取副本，调用完成后再开事务保存候选知识。
-        if (parts.length == 3 && parts[0].equals("documents") && parts[2].equals("extractions") && business.aiConfigured()) {
+        if (request.getMethod().equals("POST") && parts.length == 3 && parts[0].equals("documents") && parts[2].equals("extractions") && business.aiConfigured()) {
             Map<String, Object> doc = store.run(user, c -> business.extractableDocument(c, parts[1]));
             List<Map<String, Object>> candidates = business.aiCandidates(doc, body, parts[1]);
             return success(store.run(user, c -> business.extraction(c, parts[1], body, candidates)));
@@ -150,7 +150,7 @@ public class ApiController {
             case "taxonomy/document-templates" -> business.templates(c);
             case "operations" -> {
                 Map<String, Object> data = Jsons.object(business.operations(c));
-                yield Jsons.map("kpis", data.get("kpis"), "taxonomy", data.get("taxonomy"));
+                yield Jsons.map("kpis", data.get("kpis"), "taxonomy", data.get("taxonomy"), "home", data.get("home"));
             }
             default -> throw new ApiException(404, "接口不存在");
         };
