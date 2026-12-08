@@ -29,6 +29,14 @@ knowledge-base-java-backend
 
 ## 启动
 
+Windows 本地启动可使用项目脚本。它会固定使用本机 JDK 21，检查本地 `5433` 端口，必要时建立数据库 SSH 隧道，然后启动 Java 服务：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\start-local.ps1
+```
+
+在 Java 项目根目录执行上述命令；启动后访问 `http://127.0.0.1:8080/health`。SSH 隧道会在后台运行，Java 服务在当前终端运行，按 `Ctrl+C` 停止 Java。
+
 如果 IDE 终端的 `mvn -version` 显示 Java 8，先在当前 PowerShell 终端切换到本机安装的 JDK 21：
 
 ```powershell
