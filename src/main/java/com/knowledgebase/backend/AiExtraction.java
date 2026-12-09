@@ -18,6 +18,7 @@ import org.apache.poi.ss.usermodel.DataFormatter;
 import org.apache.poi.ss.usermodel.WorkbookFactory;
 import org.apache.poi.xwpf.extractor.XWPFWordExtractor;
 import org.apache.poi.xwpf.usermodel.XWPFDocument;
+import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
 
 /**
@@ -26,11 +27,19 @@ import org.springframework.stereotype.Component;
 @Component
 public class AiExtraction {
     private static final List<String> TYPES = List.of("事实结论", "因素机理", "分析方法", "问答对", "研判案例");
+    private final Environment environment;
+
+    public AiExtraction(Environment environment) {
+        this.environment = environment;
+    }
 
     /**
      * 判断是否配置了 AI 密钥；未配置时业务层使用模板候选。
      */
-    public boolean configured() { return System.getenv("AI_API_KEY") != null && !System.getenv("AI_API_KEY").isBlank(); }
+    public boolean configured() {
+        String key = environment.getProperty("AI_API_KEY");
+        return key != null && !key.isBlank();
+    }
 
     /**
      * 按文件格式提取可复制的文本，无法解析时返回业务错误。
@@ -72,10 +81,10 @@ public class AiExtraction {
      * 调用兼容 OpenAI 的聊天接口，并校验返回的知识类型、标题和正文。
      */
     public List<Map<String, Object>> candidates(String filename, String documentType, List<String> selectedTypes, String text) {
-        String key = System.getenv("AI_API_KEY");
-        String base = System.getenv().getOrDefault("AI_BASE_URL", "https://api.openai.com/v1").replaceAll("/$", "");
-        String model = System.getenv().getOrDefault("AI_MODEL", "gpt-4o-mini");
-        int timeout = Integer.parseInt(System.getenv().getOrDefault("AI_TIMEOUT_MS", "120000"));
+        String key = environment.getProperty("AI_API_KEY");
+        String base = environment.getProperty("AI_BASE_URL", "https://api.openai.com/v1").replaceAll("/$", "");
+        String model = environment.getProperty("AI_MODEL", "gpt-4o-mini");
+        int timeout = Integer.parseInt(environment.getProperty("AI_TIMEOUT_MS", "120000"));
         List<String> allowed = selectedTypes.isEmpty() ? TYPES : selectedTypes;
         // 提示词约束输出结构和知识类型；正文截断防止单次请求无限增大。
         String prompt = "请从下面的业务文档中提取候选知识单元。文档类型：" + documentType + "。允许的知识类型："

@@ -14,7 +14,7 @@
   → ApiController / ApiErrors：返回统一响应或错误
 ```
 
-上传和下载的文件内容另存于 `document_files`；登录会话存于 `sessions`。启动时 `DatabaseMigration` 执行尚未记录的 SQL 迁移。配置了进程环境变量 `AI_API_KEY` 时，文档抽取还会经过 `AiExtraction` 调用 AI 接口。
+上传和下载的文件内容另存于 `document_files`；登录会话存于 `sessions`。启动时 `DatabaseMigration` 执行尚未记录的 SQL 迁移。在本地 `.env` 或进程环境变量中配置了 `AI_API_KEY` 时，文档抽取还会经过 `AiExtraction` 调用 AI 接口。
 
 ## 目录
 
@@ -49,7 +49,7 @@
 | `src/main/java/com/knowledgebase/backend/AuthService.java` | 账号登录及 Bearer Token 鉴权。 | 用 scrypt 校验用户密码，生成随机 Token，数据库只存 Token 的 SHA-256 摘要；会话有效期为 7 天。 |
 | `src/main/java/com/knowledgebase/backend/BusinessStore.java` | 业务数据的事务边界。 | `run` 锁定 `knowledge_state` 单行，加载 `knowledge_units`，执行 `BusinessService` 操作，然后保存状态和变化的知识单元。`Context` 携带当前用户和业务快照。 |
 | `src/main/java/com/knowledgebase/backend/BusinessService.java` | 知识、文档、问答、分类、待办和运营规则。 | 负责角色与地域权限、知识审核与共享、文档授权和抽取、问答反馈、分类审批、待办汇总；`flowStatus` 计算前端展示的当前流转步骤。返回给前端前会隐藏无权查看的字段。 |
-| `src/main/java/com/knowledgebase/backend/AiExtraction.java` | 从文件提取文本并生成 AI 候选知识。 | 解析 PDF、DOCX、XLS、XLSX；调用 OpenAI 兼容的 `/chat/completions`，校验候选类型和必填内容。仅在进程环境变量 `AI_API_KEY` 已设置时启用。 |
+| `src/main/java/com/knowledgebase/backend/AiExtraction.java` | 从文件提取文本并生成 AI 候选知识。 | 解析 PDF、DOCX、XLS、XLSX；调用 OpenAI 兼容的 `/chat/completions`，校验候选类型和必填内容。在本地 `.env` 或进程环境变量中设置 `AI_API_KEY` 时启用。 |
 | `src/main/java/com/knowledgebase/backend/DatabaseMigration.java` | 应用启动时执行数据库迁移。 | 逐个检查 `schema_migrations`；未执行的 SQL 与迁移记录在同一数据库事务中提交。测试可用 `app.migrations.enabled=false` 关闭。 |
 | `src/main/java/com/knowledgebase/backend/CorsConfig.java` | 浏览器跨域访问规则。 | `/api/**` 默认允许 `http://localhost:3333`，可通过 `FRONTEND_ORIGIN` 调整。前端使用 Vite 代理时请求同源 `/api`。 |
 | `src/main/java/com/knowledgebase/backend/ApiErrors.java` | 统一异常响应。 | 将业务异常、文件超限、缺少参数及未知异常转换为 `{code, data, message}`。未知错误会写入服务日志。 |

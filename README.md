@@ -66,7 +66,7 @@ mvn spring-boot:run
 
 可通过 `DB_URL`、`DB_USERNAME` 和 `FRONTEND_ORIGIN` 覆盖默认连接及前端来源。`.env` 被 Git 忽略，不会提交到仓库；环境变量 `DB_PASSWORD` 也可以覆盖其中的密码。
 
-配置 `AI_API_KEY` 后，文档抽取会解析已上传的 PDF、DOCX、XLS 或 XLSX，并调用 OpenAI 兼容的 `/chat/completions`；还可配置 `AI_BASE_URL`、`AI_MODEL` 和 `AI_TIMEOUT_MS`。未配置密钥时使用原型候选模板。
+在本地 `.env` 或进程环境变量中配置 `AI_API_KEY` 后，文档抽取会解析已上传的 PDF、DOCX、XLS 或 XLSX，并调用 OpenAI 兼容的 `/chat/completions`；还可配置 `AI_BASE_URL`、`AI_MODEL` 和 `AI_TIMEOUT_MS`。未配置密钥时使用原型候选模板。与 Node 后端使用同一个 AI 服务时，保持两边的这四项配置一致。
 
 ## 构建和测试
 
